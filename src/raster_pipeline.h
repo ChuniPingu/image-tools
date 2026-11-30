@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <vector>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -36,6 +37,12 @@ Image convert(const std::filesystem::path& source);
 Image resize(const std::filesystem::path& source, int width, int height, bool opaque);
 Image offset_background(VipsImage* image, int offset);
 Image effect_atlas(const std::array<std::optional<std::filesystem::path>, 4>& paths);
+struct PaletteColor {
+    unsigned rgb;
+    unsigned count;
+};
+
+std::vector<PaletteColor> stage_palette(VipsImage* background);
 void write_tga(VipsImage* image, const std::filesystem::path& destination);
 
 } // namespace image_tools

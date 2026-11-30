@@ -424,6 +424,14 @@ int main() {
             {"premultiplied filtering", [&] { hidden_color_filtering(workspace); }},
             {"TGA layout and output protection", [&] { tga_layout_and_output_protection(workspace); }},
             {"background offsets", offsets},
+            {"stage palette", [] {
+                auto red = solid({224, 32, 64, 255}, 1920, 1080);
+                auto shifted = image_tools::offset_background(red.get(), 360);
+                const auto palette = image_tools::stage_palette(shifted.get());
+                check(palette.size() >= 2 && palette.size() <= 4, "Quantized palette size");
+                check(palette[0].rgb == 0xe02040 && palette[1].rgb == 0 &&
+                    palette[0].count > palette[1].count, "Rank red background and black padding");
+            }},
             {"effect atlas", [&] { atlas(workspace); }},
             {"16-bit grayscale", [&] { grayscale(workspace); }},
             {"first TIFF page", [&] { first_page(workspace); }},

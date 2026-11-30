@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -465,6 +466,51 @@ Image effect_atlas(const std::array<std::optional<std::filesystem::path>, 4>& pa
     return operate("Join effect atlas", [&](VipsImage** out) {
         return vips_arrayjoin(raw.data(), out, static_cast<int>(raw.size()), "across", 2, nullptr);
     });
+}
+
+std::vector<PaletteColor> stage_palette(VipsImage* background) {
+    // A small area-averaged sample keeps quantization independent of source resolution.
+    auto thumbnail = operate("Sample stage background", [&](VipsImage** out) {
+        return vips_resize(background, out, 1.0 / 16, "kernel", VIPS_KERNEL_LINEAR, nullptr);
+    });
+    // The pinned libvips SDK uses imagequant for paletted PNG. Count the remapped
+    // pixels because palette order alone does not describe each color's coverage.
+    void* buffer = nullptr;
+    std::size_t length = 0;
+    if (vips_pngsave_buffer(thumbnail.get(), &buffer, &length, "palette", TRUE,
+            "bitdepth", 2, "dither", 0.0, nullptr) != 0) {
+        fail_vips("Quantize stage palette");
+    }
+    std::unique_ptr<void, MemoryDeleter> png(buffer);
+    auto indexed = operate("Read quantized colors", [&](VipsImage** out) {
+        return vips_pngload_buffer(png.get(), length, out, nullptr);
+    });
+    auto rgb = operate("Read palette as sRGB", [&](VipsImage** out) {
+        return vips_colourspace(indexed.get(), out, VIPS_INTERPRETATION_sRGB, nullptr);
+    });
+    std::size_t bytes = 0;
+    std::unique_ptr<void, MemoryDeleter> memory(vips_image_write_to_memory(rgb.get(), &bytes));
+    if (!memory) {
+        fail_vips("Read quantized pixels");
+    }
+    const auto* pixels = static_cast<const unsigned char*>(memory.get());
+    const auto bands = vips_image_get_bands(rgb.get());
+    if (bands < 3 || vips_image_get_format(rgb.get()) != VIPS_FORMAT_UCHAR) {
+        throw std::runtime_error("Unexpected quantized pixel format.");
+    }
+    std::map<unsigned, unsigned> counts;
+    for (std::size_t i = 0; i < bytes; i += bands) {
+        const unsigned color = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2];
+        ++counts[color];
+    }
+    std::vector<PaletteColor> result;
+    for (const auto& [color, count] : counts) {
+        result.push_back({color, count});
+    }
+    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
+        return a.count != b.count ? a.count > b.count : a.rgb < b.rgb;
+    });
+    return result;
 }
 
 void write_tga(VipsImage* image, const std::filesystem::path& destination) {

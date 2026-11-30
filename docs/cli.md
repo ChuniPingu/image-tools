@@ -11,7 +11,7 @@ image-tools convert --input PATH --output PATH [--threads N]
 image-tools resize --input PATH --output PATH --width N --height N [--opaque] [--threads N]
 image-tools stage --background PATH --background-output PATH --effects-output PATH
                   [--offset N] [--effect0 PATH] [--effect1 PATH] [--effect2 PATH] [--effect3 PATH]
-                  [--threads N]
+                  [--palette] [--threads N]
 ```
 
 The global `--threads` option may appear anywhere, accepts 1..1024, and defaults
@@ -31,6 +31,12 @@ transparency over black. Without it, transparent output retains alpha.
 Each effect tile is 256×256. Missing effect
 inputs create transparent tiles. `--offset` shifts the background vertically
 and fills exposed pixels with black.
+
+With `--palette`, stage samples the final opaque background at 1/16 scale and
+uses libvips' imagequant-backed PNG quantizer to select up to four sRGB colors.
+On success stdout contains one `RRGGBB pixelCount` line per color, most frequent
+first, with tied colors sorted by ascending RGB value. Counts refer to the
+thumbnail. Without this flag stage produces no palette output.
 
 Output files are uncompressed, top-left-origin, 32-bit BGRA TGA files.
 Output parent directories must exist. Outputs use exclusive creation: existing

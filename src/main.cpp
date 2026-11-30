@@ -3,6 +3,7 @@
 #include <array>
 #include <charconv>
 #include <iostream>
+#include <iomanip>
 #include <limits>
 #include <map>
 #include <optional>
@@ -37,6 +38,7 @@ struct Options {
     std::map<std::string, std::string, std::less<>> values;
     int threads = 1;
     bool opaque = false;
+    bool palette = false;
     bool help = false;
     bool version = false;
 };
@@ -49,7 +51,7 @@ void help() {
         "  image-tools convert --input PATH --output PATH [--threads N]\n"
         "  image-tools resize --input PATH --output PATH --width N --height N [--opaque] [--threads N]\n"
         "  image-tools stage --background PATH --background-output PATH --effects-output PATH\n"
-        "      [--offset N] [--effect0 PATH] [--effect1 PATH] [--effect2 PATH] [--effect3 PATH] [--threads N]\n"
+        "      [--offset N] [--effect0 PATH] [--effect1 PATH] [--effect2 PATH] [--effect3 PATH] [--palette] [--threads N]\n"
         "  image-tools --version\n"
         "Outputs are new, uncompressed 32-bit BGRA TGA files; existing files are rejected.\n"
         "Dimensions: 1..65535. Threads: 1..1024 (default 1). Stage offset defaults to 160.\n";
@@ -74,6 +76,11 @@ Options parse(const std::vector<std::string>& args) {
             result.help = true;
         } else if (argument == "--version") {
             result.version = true;
+        } else if (argument == "--palette") {
+            if (result.palette) {
+                throw UsageError("Duplicate option: --palette");
+            }
+            result.palette = true;
         } else if (argument == "--opaque") {
             if (result.opaque) {
                 throw UsageError("Duplicate option: --opaque");
@@ -120,6 +127,9 @@ void allowed(const Options& options, std::initializer_list<std::string_view> key
         if (!found) {
             throw UsageError("Unknown option for " + options.command + ": " + key);
         }
+    }
+    if (options.palette && options.command != "stage") {
+        throw UsageError("--palette is only supported by stage.");
     }
     if (options.opaque && options.command != "resize") {
         throw UsageError("--opaque is only supported by resize.");
@@ -187,8 +197,22 @@ int run(const std::vector<std::string>& args) {
             auto background = image_tools::resize(input, 1920, 1080, true);
             auto shifted = image_tools::offset_background(background.get(), offset);
             auto atlas = image_tools::effect_atlas(effects);
+            std::vector<image_tools::PaletteColor> palette;
+            if (options.palette) {
+                // The same evaluated frame feeds both the texture and its palette.
+                image_tools::Image frame(vips_image_copy_memory(shifted.get()));
+                if (!frame) {
+                    throw std::runtime_error("Unable to evaluate the stage background.");
+                }
+                shifted = std::move(frame);
+                palette = image_tools::stage_palette(shifted.get());
+            }
             image_tools::write_tga(shifted.get(), background_output);
             image_tools::write_tga(atlas.get(), effects_output);
+            for (const auto& color : palette) {
+                std::cout << std::hex << std::setw(6) << std::setfill('0') << color.rgb
+                          << ' ' << std::dec << color.count << '\n';
+            }
         } else {
             throw UsageError(options.command.empty() ? "A command is required." : "Unknown command: " + options.command);
         }
